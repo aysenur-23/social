@@ -1,0 +1,521 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnedProject(projectId) {
+      return isValidId(projectId)
+        && exists(/databases/$(database)/documents/projects/$(projectId))
+        && get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidStringList(listVal, maxItems, maxItemLen) {
+      return listVal is list
+        && listVal.size() <= maxItems
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= maxItemLen));
+    }
+
+    function isValidMapList(listVal, maxItems) {
+      return listVal is list
+        && listVal.size() <= maxItems
+        && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    // 1. Project validation blueprint
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'instagramHandle', 'category', 'productSummary',
+          'audienceProfile', 'designDna', 'feedbackSummary', 'metaConfig',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'instagramHandle', 'websiteUrl', 'category', 'sectorId', 'productSummary',
+          'softwareInfo', 'contentPillars', 'audienceProfile', 'brandColors',
+          'productAssets', 'designDna', 'feedbackSummary', 'weeklyRecommendations',
+          'metaConfig', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.instagramHandle is string && data.instagramHandle.size() >= 1 && data.instagramHandle.size() <= 60
+        && isOptionalString(data, 'websiteUrl', 300)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && isOptionalString(data, 'sectorId', 64)
+        && data.productSummary is string && data.productSummary.size() >= 1 && data.productSummary.size() <= 2000
+        && isOptionalString(data, 'softwareInfo', 2000)
+        && isOptionalString(data, 'contentPillars', 1000)
+        && data.audienceProfile is map && data.audienceProfile.size() <= 12
+        && (!('brandColors' in data) || isValidStringList(data.brandColors, 6, 20))
+        && (!('productAssets' in data) || isValidMapList(data.productAssets, 10))
+        && data.designDna is map && data.designDna.size() <= 10
+        && data.feedbackSummary is map && data.feedbackSummary.size() <= 12
+        && (!('weeklyRecommendations' in data) || isValidMapList(data.weeklyRecommendations, 10))
+        && data.metaConfig is map && data.metaConfig.size() <= 14
+        && (!('archived' in data) || data.archived is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 2. BrandTemplate validation blueprint
+    function isValidBrandTemplate(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'name', 'format', 'primaryColor',
+          'surfaceColor', 'textColor', 'typographyStyle', 'logoPosition',
+          'layoutStyle', 'naturalnessRules', 'approvalCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'name', 'format', 'primaryColor',
+          'surfaceColor', 'textColor', 'typographyStyle', 'logoPosition',
+          'layoutStyle', 'naturalnessRules', 'approvalCount',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.format in ['reels_cover', 'editorial_post', 'carousel_frame', 'story_frame']
+        && data.primaryColor is string && data.primaryColor.size() >= 4 && data.primaryColor.size() <= 20
+        && data.surfaceColor is string && data.surfaceColor.size() >= 4 && data.surfaceColor.size() <= 20
+        && data.textColor is string && data.textColor.size() >= 4 && data.textColor.size() <= 20
+        && data.typographyStyle is string && data.typographyStyle.size() >= 1 && data.typographyStyle.size() <= 60
+        && data.logoPosition in ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'none']
+        && data.layoutStyle is string && data.layoutStyle.size() >= 1 && data.layoutStyle.size() <= 80
+        && data.naturalnessRules is string && data.naturalnessRules.size() <= 600
+        && data.approvalCount is number && data.approvalCount >= 0 && data.approvalCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 3. ContentItem validation blueprint
+    function isValidContentItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'type', 'status', 'title', 'hook', 'hookType',
+          'caption', 'hashtags', 'scenes', 'bestTimeSlot', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'templateId', 'type', 'status', 'title',
+          'hook', 'hookType', 'caption', 'hashtags', 'scenes', 'voiceName',
+          'voiceStyle', 'voiceScript', 'coverImageUrl', 'bestTimeSlot',
+          'scheduledAt', 'algorithmRationale', 'feedbackNote',
+          'qualityAudit', 'revisionNotes', 'designSignature', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isOptionalString(data, 'templateId', 128)
+        && data.type in ['reels', 'post', 'carousel']
+        && data.status in ['pending_approval', 'revision_requested', 'approved', 'scheduled', 'published', 'rejected']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.hook is string && data.hook.size() <= 300
+        && data.hookType is string && data.hookType.size() <= 80
+        && data.caption is string && data.caption.size() <= 2400
+        && isValidStringList(data.hashtags, 25, 60)
+        && isValidMapList(data.scenes, 10)
+        && isOptionalString(data, 'voiceName', 40)
+        && isOptionalString(data, 'voiceStyle', 160)
+        && isOptionalString(data, 'voiceScript', 2400)
+        && isOptionalString(data, 'coverImageUrl', 260000)
+        && data.bestTimeSlot is string && data.bestTimeSlot.size() <= 60
+        && isOptionalString(data, 'scheduledAt', 40)
+        && isOptionalString(data, 'algorithmRationale', 800)
+        && isOptionalString(data, 'feedbackNote', 600)
+        && (!('qualityAudit' in data) || (data.qualityAudit is map && data.qualityAudit.size() <= 14))
+        && (!('revisionNotes' in data) || isValidMapList(data.revisionNotes, 20))
+        && (!('designSignature' in data) || (data.designSignature is map && data.designSignature.size() <= 10))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. PerformanceLog validation blueprint
+    function isValidPerformanceLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'contentTitle', 'format', 'hookType',
+          'publishedDate', 'views', 'reach', 'nonFollowerReachPct',
+          'hookRetention3sPct', 'avgWatchSec', 'likes', 'saves',
+          'shares', 'comments', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'contentId', 'contentTitle', 'format', 'hookType',
+          'publishedDate', 'publishedHour', 'views', 'reach', 'nonFollowerReachPct',
+          'hookRetention3sPct', 'avgWatchSec', 'likes', 'saves',
+          'shares', 'comments', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isOptionalString(data, 'contentId', 128)
+        && data.contentTitle is string && data.contentTitle.size() >= 1 && data.contentTitle.size() <= 140
+        && data.format in ['reels', 'post', 'carousel']
+        && data.hookType is string && data.hookType.size() >= 1 && data.hookType.size() <= 80
+        && data.publishedDate is string && data.publishedDate.size() >= 4 && data.publishedDate.size() <= 30
+        && isOptionalString(data, 'publishedHour', 10)
+        && data.views is number && data.views >= 0 && data.views <= 100000000
+        && data.reach is number && data.reach >= 0 && data.reach <= 100000000
+        && data.nonFollowerReachPct is number && data.nonFollowerReachPct >= 0 && data.nonFollowerReachPct <= 100
+        && data.hookRetention3sPct is number && data.hookRetention3sPct >= 0 && data.hookRetention3sPct <= 100
+        && data.avgWatchSec is number && data.avgWatchSec >= 0 && data.avgWatchSec <= 600
+        && data.likes is number && data.likes >= 0 && data.likes <= 100000000
+        && data.saves is number && data.saves >= 0 && data.saves <= 100000000
+        && data.shares is number && data.shares >= 0 && data.shares <= 100000000
+        && data.comments is number && data.comments >= 0 && data.comments <= 100000000
+        && data.createdAt is timestamp;
+    }
+
+    // 5. CompetitorProfile validation blueprint
+    function isValidCompetitorProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'handle', 'brandName', 'positioning',
+          'postingFrequency', 'avgEngagementPct', 'topHookPattern',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'handle', 'brandName', 'positioning',
+          'postingFrequency', 'avgEngagementPct', 'topHookPattern',
+          'aiGapSummary', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 60
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80
+        && data.positioning is string && data.positioning.size() <= 300
+        && data.postingFrequency is string && data.postingFrequency.size() <= 60
+        && data.avgEngagementPct is number && data.avgEngagementPct >= 0 && data.avgEngagementPct <= 100
+        && data.topHookPattern is string && data.topHookPattern.size() <= 160
+        && isOptionalString(data, 'aiGapSummary', 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection: projects
+    match /projects/{projectId} {
+      allow get: if isVerifiedUser()
+        && isValidId(projectId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update project brief, websiteUrl, sectorId, audience, assets, or Meta API settings
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'instagramHandle', 'websiteUrl', 'category', 'sectorId', 'productSummary',
+            'softwareInfo', 'contentPillars', 'audienceProfile',
+            'brandColors', 'productAssets', 'metaConfig', 'updatedAt'
+          ]) ||
+          // Action: Update learned design DNA
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'designDna', 'updatedAt'
+          ]) ||
+          // Action: Update performance feedback loop & weekly recommendations
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'feedbackSummary', 'weeklyRecommendations', 'updatedAt'
+          ]) ||
+          // Action: Archive or restore project
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'archived', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(projectId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection: brandTemplates
+    match /brandTemplates/{templateId} {
+      allow get: if isVerifiedUser()
+        && isValidId(templateId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(templateId)
+        && isValidBrandTemplate(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOwnedProject(incoming().projectId);
+
+      allow update: if isVerifiedUser()
+        && isValidId(templateId)
+        && isValidBrandTemplate(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isOwnedProject(existing().projectId)
+        && (
+          // Action: Customize brand template style
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'format', 'primaryColor', 'surfaceColor', 'textColor',
+            'typographyStyle', 'logoPosition', 'layoutStyle',
+            'naturalnessRules', 'updatedAt'
+          ]) ||
+          // Action: Increment approval learning counter
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'approvalCount', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(templateId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection: contentItems
+    match /contentItems/{contentId} {
+      allow get: if isVerifiedUser()
+        && isValidId(contentId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(contentId)
+        && isValidContentItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOwnedProject(incoming().projectId);
+
+      allow update: if isVerifiedUser()
+        && isValidId(contentId)
+        && isValidContentItem(incoming())
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'published'
+        && incoming().ownerId == existing().ownerId
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isOwnedProject(existing().projectId)
+        && (
+          // Action: Manual approval (with optional auto-schedule slot), revision request, revision notes, or rejection
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'scheduledAt', 'feedbackNote', 'revisionNotes', 'templateId', 'qualityAudit', 'updatedAt'
+          ]) ||
+          // Action: Schedule or mark published on calendar
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'scheduledAt', 'bestTimeSlot', 'updatedAt'
+          ]) ||
+          // Action: Edit draft scenes, caption, hashtags, voiceover, cover, designSignature, or AI audit
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'hook', 'hookType', 'caption', 'hashtags', 'scenes',
+            'voiceName', 'voiceStyle', 'voiceScript', 'coverImageUrl',
+            'templateId', 'status', 'algorithmRationale', 'qualityAudit',
+            'revisionNotes', 'designSignature', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(contentId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection: performanceLogs
+    match /performanceLogs/{logId} {
+      allow get: if isVerifiedUser()
+        && isValidId(logId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidPerformanceLog(incoming())
+        && incoming().createdAt == request.time
+        && isOwnedProject(incoming().projectId);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(logId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection: competitorProfiles
+    match /competitorProfiles/{competitorId} {
+      allow get: if isVerifiedUser()
+        && isValidId(competitorId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(competitorId)
+        && isValidCompetitorProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOwnedProject(incoming().projectId);
+
+      allow update: if isVerifiedUser()
+        && isValidId(competitorId)
+        && isValidCompetitorProfile(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isOwnedProject(existing().projectId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'handle', 'brandName', 'positioning', 'postingFrequency',
+          'avgEngagementPct', 'topHookPattern', 'aiGapSummary', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(competitorId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 6. ApprovalShare validation blueprint (immutable, non-PII read-only snapshot)
+    function isValidApprovalShare(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'projectName', 'instagramHandle',
+          'category', 'brandColor', 'items', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'projectName', 'instagramHandle',
+          'category', 'brandColor', 'summaryNote', 'items', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 80
+        && data.instagramHandle is string && data.instagramHandle.size() >= 1 && data.instagramHandle.size() <= 60
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.brandColor is string && data.brandColor.size() >= 4 && data.brandColor.size() <= 20
+        && isOptionalString(data, 'summaryNote', 400)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 25
+        && data.items[0] is map
+        && data.createdAt is timestamp;
+    }
+
+    // Collection: approvalShares (read-only by unguessable shareId, never enumerable publicly)
+    match /approvalShares/{shareId} {
+      allow get: if isValidId(shareId);
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(shareId)
+        && isValidApprovalShare(incoming())
+        && incoming().createdAt == request.time
+        && isOwnedProject(incoming().projectId);
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(shareId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 7. WebhookDeliveryLog validation blueprint (immutable delivery/error audit record)
+    function isValidWebhookLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'contentTitle', 'triggerType', 'event',
+          'deliveryId', 'targetUrlMasked', 'status', 'httpStatus',
+          'durationMs', 'attempt', 'maxAttempts', 'retryable',
+          'errorCategory', 'triggeredAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'contentId', 'contentTitle', 'scheduledAt',
+          'triggerType', 'event', 'deliveryId', 'targetUrlMasked', 'status',
+          'httpStatus', 'durationMs', 'attempt', 'maxAttempts', 'retryable',
+          'errorCategory', 'errorMessage', 'responseSnippet', 'triggeredAt',
+          'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && isOptionalString(data, 'contentId', 128)
+        && data.contentTitle is string && data.contentTitle.size() >= 1 && data.contentTitle.size() <= 140
+        && isOptionalString(data, 'scheduledAt', 40)
+        && data.triggerType in ['auto_scheduler', 'manual', 'retry', 'test']
+        && data.event is string && data.event.size() >= 1 && data.event.size() <= 80
+        && data.deliveryId is string && data.deliveryId.size() >= 4 && data.deliveryId.size() <= 80
+        && data.targetUrlMasked is string && data.targetUrlMasked.size() >= 1 && data.targetUrlMasked.size() <= 240
+        && data.status in ['success', 'failed']
+        && data.httpStatus is number && data.httpStatus >= 0 && data.httpStatus <= 599
+        && data.durationMs is number && data.durationMs >= 0 && data.durationMs <= 120000
+        && data.attempt is number && data.attempt >= 1 && data.attempt <= 10
+        && data.maxAttempts is number && data.maxAttempts >= 1 && data.maxAttempts <= 10
+        && data.retryable is bool
+        && data.errorCategory in [
+          'none', 'validation_error', 'ssrf_blocked', 'dns_error', 'timeout',
+          'redirect_blocked', 'http_4xx', 'http_5xx', 'network_error'
+        ]
+        && isOptionalString(data, 'errorMessage', 500)
+        && isOptionalString(data, 'responseSnippet', 400)
+        && data.triggeredAt is string && data.triggeredAt.size() >= 4 && data.triggeredAt.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    // Collection: webhookLogs (strict owner-isolated immutable audit trail)
+    match /webhookLogs/{logId} {
+      allow get: if isVerifiedUser()
+        && isValidId(logId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidWebhookLog(incoming())
+        && incoming().createdAt == request.time
+        && isOwnedProject(incoming().projectId);
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(logId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,684 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "An isolated Instagram brand project with product/software context, audience profile, approved design DNA, feedback insights, and Meta API settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "instagramHandle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "websiteUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "sectorId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "productSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "softwareInfo": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "contentPillars": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "audienceProfile": {
+          "type": "object",
+          "description": "Target audience demographics, pain points, viewing habits, and tone"
+        },
+        "brandColors": {
+          "type": "array",
+          "description": "Up to 6 hex brand colors"
+        },
+        "productAssets": {
+          "type": "array",
+          "description": "Up to 10 product reference asset metadata items"
+        },
+        "designDna": {
+          "type": "object",
+          "description": "Learned visual approval preferences (approvedTraits, rejectedTraits, styleSummary)"
+        },
+        "feedbackSummary": {
+          "type": "object",
+          "description": "Performance-driven winning hook types, pacing, best days/hours, and optimization notes"
+        },
+        "weeklyRecommendations": {
+          "type": "array",
+          "description": "Up to 10 AI-generated content recommendations"
+        },
+        "metaConfig": {
+          "type": "object",
+          "description": "Meta Instagram Graph API account configuration (non-secret identifiers and workflow mode)"
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Optional archive flag to hide inactive projects from primary navigation without deleting data"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "instagramHandle",
+        "category",
+        "productSummary",
+        "audienceProfile",
+        "designDna",
+        "feedbackSummary",
+        "metaConfig",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BrandTemplate": {
+      "title": "BrandTemplate",
+      "description": "Customizable brand identity visual template associated with a project.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "format": {
+          "type": "string",
+          "enum": ["reels_cover", "editorial_post", "carousel_frame", "story_frame"]
+        },
+        "primaryColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "surfaceColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "textColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "typographyStyle": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "logoPosition": {
+          "type": "string",
+          "enum": ["top-left", "top-right", "bottom-left", "bottom-right", "none"]
+        },
+        "layoutStyle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "naturalnessRules": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "approvalCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "name",
+        "format",
+        "primaryColor",
+        "surfaceColor",
+        "textColor",
+        "typographyStyle",
+        "logoPosition",
+        "layoutStyle",
+        "naturalnessRules",
+        "approvalCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ContentItem": {
+      "title": "ContentItem",
+      "description": "AI-assisted natural Instagram Reels, editorial post, or carousel draft with manual approval workflow and scheduling.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "templateId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "type": {
+          "type": "string",
+          "enum": ["reels", "post", "carousel"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_approval", "revision_requested", "approved", "scheduled", "published", "rejected"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "hook": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "hookType": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 2400
+        },
+        "hashtags": {
+          "type": "array",
+          "description": "Up to 25 tailored Instagram hashtags"
+        },
+        "scenes": {
+          "type": "array",
+          "description": "Up to 10 Reels/carousel scene items"
+        },
+        "voiceName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "voiceStyle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "voiceScript": {
+          "type": "string",
+          "maxLength": 2400
+        },
+        "coverImageUrl": {
+          "type": "string",
+          "maxLength": 260000
+        },
+        "bestTimeSlot": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "scheduledAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "algorithmRationale": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "feedbackNote": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "qualityAudit": {
+          "type": "object",
+          "description": "AI visual and text quality score report (scores 0-100, readiness level, feedback, strengths, improvements)"
+        },
+        "revisionNotes": {
+          "type": "array",
+          "description": "Up to 20 structured manual approval revision notes with category, priority, and resolution status"
+        },
+        "designSignature": {
+          "type": "object",
+          "description": "6-axis unique visual design fingerprint preventing cross-brand and consecutive layout duplication"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "type",
+        "status",
+        "title",
+        "hook",
+        "hookType",
+        "caption",
+        "hashtags",
+        "scenes",
+        "bestTimeSlot",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PerformanceLog": {
+      "title": "PerformanceLog",
+      "description": "Instagram Insights performance record used for analytics reporting and the AI feedback loop.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "contentTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "format": {
+          "type": "string",
+          "enum": ["reels", "post", "carousel"]
+        },
+        "hookType": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "publishedDate": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 30
+        },
+        "publishedHour": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "views": {
+          "type": "number"
+        },
+        "reach": {
+          "type": "number"
+        },
+        "nonFollowerReachPct": {
+          "type": "number"
+        },
+        "hookRetention3sPct": {
+          "type": "number"
+        },
+        "avgWatchSec": {
+          "type": "number"
+        },
+        "likes": {
+          "type": "number"
+        },
+        "saves": {
+          "type": "number"
+        },
+        "shares": {
+          "type": "number"
+        },
+        "comments": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "contentTitle",
+        "format",
+        "hookType",
+        "publishedDate",
+        "views",
+        "reach",
+        "nonFollowerReachPct",
+        "hookRetention3sPct",
+        "avgWatchSec",
+        "likes",
+        "saves",
+        "shares",
+        "comments",
+        "createdAt"
+      ]
+    },
+    "CompetitorProfile": {
+      "title": "CompetitorProfile",
+      "description": "Niche Instagram competitor tracked under a project for AI content gap analysis.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "brandName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "positioning": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "postingFrequency": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "avgEngagementPct": {
+          "type": "number"
+        },
+        "topHookPattern": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "aiGapSummary": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "handle",
+        "brandName",
+        "positioning",
+        "postingFrequency",
+        "avgEngagementPct",
+        "topHookPattern",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ApprovalShare": {
+      "title": "ApprovalShare",
+      "description": "Immutable, non-PII read-only approval summary snapshot shareable via unguessable link ID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "instagramHandle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "brandColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "summaryNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "items": {
+          "type": "array",
+          "description": "Up to 25 sanitized content draft approval summaries"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "projectName",
+        "instagramHandle",
+        "category",
+        "brandColor",
+        "items",
+        "createdAt"
+      ]
+    },
+    "WebhookDeliveryLog": {
+      "title": "WebhookDeliveryLog",
+      "description": "Immutable delivery and error log record for scheduled or manual outbound webhook triggers.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "contentTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "scheduledAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "triggerType": {
+          "type": "string",
+          "enum": ["auto_scheduler", "manual", "retry", "test"]
+        },
+        "event": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "deliveryId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 80
+        },
+        "targetUrlMasked": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "status": {
+          "type": "string",
+          "enum": ["success", "failed"]
+        },
+        "httpStatus": {
+          "type": "number"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "attempt": {
+          "type": "number"
+        },
+        "maxAttempts": {
+          "type": "number"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "errorCategory": {
+          "type": "string",
+          "enum": [
+            "none",
+            "validation_error",
+            "ssrf_blocked",
+            "dns_error",
+            "timeout",
+            "redirect_blocked",
+            "http_4xx",
+            "http_5xx",
+            "network_error"
+          ]
+        },
+        "errorMessage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "responseSnippet": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "triggeredAt": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "contentTitle",
+        "triggerType",
+        "event",
+        "deliveryId",
+        "targetUrlMasked",
+        "status",
+        "httpStatus",
+        "durationMs",
+        "attempt",
+        "maxAttempts",
+        "retryable",
+        "errorCategory",
+        "triggeredAt",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Owner-isolated Instagram brand projects and learning profiles"
+    },
+    "/brandTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/BrandTemplate" },
+      "description": "Customizable brand templates tied to an owned project"
+    },
+    "/contentItems/{contentId}": {
+      "schema": { "$ref": "#/entities/ContentItem" },
+      "description": "Reels, posts, and carousels moving through manual approval and auto-scheduling"
+    },
+    "/performanceLogs/{logId}": {
+      "schema": { "$ref": "#/entities/PerformanceLog" },
+      "description": "Instagram analytics and retention logs driving the feedback loop"
+    },
+    "/competitorProfiles/{competitorId}": {
+      "schema": { "$ref": "#/entities/CompetitorProfile" },
+      "description": "Niche Instagram competitors tracked per project"
+    },
+    "/approvalShares/{shareId}": {
+      "schema": { "$ref": "#/entities/ApprovalShare" },
+      "description": "Immutable read-only team approval summary snapshots retrievable only by unguessable shareId"
+    },
+    "/webhookLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WebhookDeliveryLog" },
+      "description": "Immutable owner-scoped outbound webhook delivery and error audit logs"
+    }
+  }
+}

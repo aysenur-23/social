@@ -1,0 +1,6 @@
+{
+  "name": "Kare Stüdyo",
+  "description": "Çok projeli, doğal görünümlü yapay zeka destekli Instagram Reels ve içerik üretim, seslendirme, onay, akıllı takvim ve performans geri besleme platformu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -33,13 +33,24 @@ type GenerateContentParams = Parameters<GoogleGenAI["models"]["generateContent"]
 // GEMINI_TEXT_MODEL, when set, replaces the model named in every text request
 // (the routes ask for "gemini-4-hydrogen"). Leave it unset to use the routes' model.
 const TEXT_MODEL_OVERRIDE = process.env.GEMINI_TEXT_MODEL?.trim() || null;
-// Text model to use when the requested one is overloaded (503) or out of quota.
-// Override with GEMINI_FALLBACK_MODEL; set it to "" to disable the fallback.
-const TEXT_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL ?? "gemini-4-helium";
-const PRIMARY_COOLDOWN_MS = 2 * 60 * 1000;
+// Text models tried in order when the requested one is overloaded (503) or out of
+// quota. Comma-separated GEMINI_FALLBACK_MODELS (or GEMINI_FALLBACK_MODEL) overrides
+// the list; set it to "" to disable fallbacks.
+const TEXT_FALLBACK_MODELS = (
+  process.env.GEMINI_FALLBACK_MODELS ??
+  process.env.GEMINI_FALLBACK_MODEL ??
+  "gemini-4-helium,gemini-3.8-flash"
+)
+  .split(",")
+  .map((model) => model.trim())
+  .filter(Boolean);
+const MODEL_COOLDOWN_MS = 2 * 60 * 1000;
 const SEARCH_COOLDOWN_MS = 10 * 60 * 1000;
 
-let primaryUnavailableUntil = 0;
+// Models that just failed with a transient error are skipped for a while, so
+// later requests do not wait on them again (an overloaded model can take ~30 s
+// to answer 503).
+const modelUnavailableUntil = new Map<string, number>();
 let searchQuotaBlockedUntil = 0;
 
 function shortGeminiError(err: unknown): string {
@@ -75,36 +86,36 @@ function withoutGoogleSearch(params: GenerateContentParams): GenerateContentPara
  * grounding quota does not take the whole feature down:
  *  - 429 on a request with googleSearch → retry once without googleSearch
  *    (the API key's plan may have no search grounding quota),
- *  - transient error → switch to fallbackModel at once (an overloaded model can
- *    take ~30 s to answer 503, so retrying it first doubles the wait), and
- *    retry the same model once only when there is no fallback left.
+ *  - transient error → switch to the next untried fallback model at once
+ *    (retrying an overloaded model first only doubles the wait), and retry the
+ *    same model once only when no fallback is left.
  */
 function attachTransientRetry(
   client: GoogleGenAI,
-  options: { fallbackModel?: string | null; modelOverride?: string | null } = {}
+  options: { fallbackModels?: string[]; modelOverride?: string | null } = {}
 ): GoogleGenAI {
-  const fallbackModel = options.fallbackModel || null;
   const originalGenerateContent = client.models.generateContent.bind(client.models);
   client.models.generateContent = (async (params: GenerateContentParams) => {
     let request = options.modelOverride
       ? { ...params, model: options.modelOverride }
       : params;
+    const candidates = [...new Set([request.model, ...(options.fallbackModels ?? [])])];
+    const tried = new Set<string>();
     let retriedSameModel = false;
-    let usedFallback = false;
 
     if (Date.now() < searchQuotaBlockedUntil && hasGoogleSearchTool(request)) {
       request = withoutGoogleSearch(request);
     }
-    if (
-      fallbackModel &&
-      request.model !== fallbackModel &&
-      Date.now() < primaryUnavailableUntil
-    ) {
-      request = { ...request, model: fallbackModel };
-      usedFallback = true;
+    const now = Date.now();
+    const firstAvailable = candidates.find(
+      (model) => (modelUnavailableUntil.get(model) ?? 0) <= now
+    );
+    if (firstAvailable && firstAvailable !== request.model) {
+      request = { ...request, model: firstAvailable };
     }
 
     for (;;) {
+      tried.add(request.model);
       try {
         return await originalGenerateContent(request);
       } catch (err) {
@@ -119,13 +130,13 @@ function attachTransientRetry(
         if (!isTransientGeminiError(err)) {
           throw err;
         }
-        if (fallbackModel && !usedFallback && request.model !== fallbackModel) {
+        const nextModel = candidates.find((model) => !tried.has(model));
+        if (nextModel) {
           console.warn(
-            `[gemini] ${request.model} unavailable (${shortGeminiError(err)}); falling back to ${fallbackModel}.`
+            `[gemini] ${request.model} unavailable (${shortGeminiError(err)}); falling back to ${nextModel}.`
           );
-          primaryUnavailableUntil = Date.now() + PRIMARY_COOLDOWN_MS;
-          usedFallback = true;
-          request = { ...request, model: fallbackModel };
+          modelUnavailableUntil.set(request.model, Date.now() + MODEL_COOLDOWN_MS);
+          request = { ...request, model: nextModel };
           continue;
         }
         if (!retriedSameModel) {
@@ -152,7 +163,7 @@ export function getGeminiServerClient(): GoogleGenAI {
           },
         },
       }),
-      { fallbackModel: TEXT_FALLBACK_MODEL, modelOverride: TEXT_MODEL_OVERRIDE }
+      { fallbackModels: TEXT_FALLBACK_MODELS, modelOverride: TEXT_MODEL_OVERRIDE }
     );
   }
   return cachedClient;

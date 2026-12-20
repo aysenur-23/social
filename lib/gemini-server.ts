@@ -30,16 +30,22 @@ function isTransientGeminiError(err: unknown): boolean {
 
 type GenerateContentParams = Parameters<GoogleGenAI["models"]["generateContent"]>[0];
 
-// GEMINI_TEXT_MODEL, when set, replaces the model named in every text request
-// (the routes ask for "gemini-4-hydrogen"). Leave it unset to use the routes' model.
-const TEXT_MODEL_OVERRIDE = process.env.GEMINI_TEXT_MODEL?.trim() || null;
-// Text models tried in order when the requested one is overloaded (503) or out of
-// quota. Comma-separated GEMINI_FALLBACK_MODELS (or GEMINI_FALLBACK_MODEL) overrides
-// the list; set it to "" to disable fallbacks.
+// Model used for every text request in place of the one the route names (the
+// routes ask for "gemini-4-hydrogen", which is often overloaded and can hang).
+// GEMINI_TEXT_MODEL picks another model; set it to "" to use the routes' model.
+const DEFAULT_TEXT_MODEL = "gemini-4-helium";
+const TEXT_MODEL_OVERRIDE =
+  process.env.GEMINI_TEXT_MODEL === undefined
+    ? DEFAULT_TEXT_MODEL
+    : process.env.GEMINI_TEXT_MODEL.trim() || null;
+// Text models tried in order when the requested one is overloaded (503), out of
+// quota or too slow; the model already in use is skipped. hydrogen comes last as
+// it often hangs. Comma-separated GEMINI_FALLBACK_MODELS (or GEMINI_FALLBACK_MODEL)
+// overrides the list; set it to "" to disable fallbacks.
 const TEXT_FALLBACK_MODELS = (
   process.env.GEMINI_FALLBACK_MODELS ??
   process.env.GEMINI_FALLBACK_MODEL ??
-  "gemini-4-helium,gemini-3.8-flash"
+  "gemini-4-helium,gemini-3.8-flash,gemini-4-hydrogen"
 )
   .split(",")
   .map((model) => model.trim())

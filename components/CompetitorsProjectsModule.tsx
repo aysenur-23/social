@@ -29,6 +29,7 @@ import { MARKET_COMPETITOR_BENCHMARKS } from "@/lib/market-benchmarks";
 import type { CompetitorProfile, ProductAsset, Project } from "@/lib/types";
 import { clampNum, clampStr, safeId } from "@/lib/types";
 import { compressImageDataUrl } from "@/lib/media-store";
+import { extractBrandDnaFromUrl } from "@/lib/services/brand-dna-client";
 import { resolveSectorProfile } from "@/lib/sector-catalog";
 import SectorSelector from "./SectorSelector";
 import ConfirmDialogModal from "./ConfirmDialogModal";
@@ -192,14 +193,7 @@ export default function CompetitorsProjectsModule({
     setError(null);
     setNotice(null);
     try {
-      const res = await fetch("/api/ai/analyze-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: projUrl.trim() }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Link incelenemedi.");
-
+      const json = await extractBrandDnaFromUrl(projUrl.trim());
       const d = json.data;
       setProjUrl(json.url || projUrl.trim());
       if (d.category) {

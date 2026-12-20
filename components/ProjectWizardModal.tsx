@@ -8,6 +8,7 @@ import {
   Globe,
   Loader2,
   Plus,
+  RotateCcw,
   Sparkles,
   Trash2,
   Upload,
@@ -20,6 +21,7 @@ import type {
 } from "@/lib/types";
 import { clampStr, safeId } from "@/lib/types";
 import { compressImageDataUrl } from "@/lib/media-store";
+import { extractBrandDnaFromUrl } from "@/lib/services/brand-dna-client";
 import {
   buildSectorWeeklyRecommendations,
   resolveSectorProfile,
@@ -80,6 +82,8 @@ export default function ProjectWizardModal({
   const [assets, setAssets] = useState<ProductAsset[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Shown under the URL box, next to the button that started the analysis.
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -95,16 +99,8 @@ export default function ProjectWizardModal({
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/ai/analyze-url", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: initialTrimmedUrl }),
-        });
-        const json = await res.json();
+        const json = await extractBrandDnaFromUrl(initialTrimmedUrl);
         if (cancelled) return;
-        if (!res.ok) {
-          throw new Error(json.error || "Link incelenemedi.");
-        }
         const d = json.data;
         if (json.url) setWebsiteUrl(json.url);
         if (d.name) setName(clampStr(d.name, 80));
@@ -169,7 +165,7 @@ export default function ProjectWizardModal({
         );
       } catch (err) {
         if (!cancelled) {
-          setError(
+          setAnalyzeError(
             err instanceof Error ? err.message : "Bağlantı incelemesi başarısız oldu."
           );
         }
@@ -187,24 +183,16 @@ export default function ProjectWizardModal({
 
   const handleAnalyzeUrl = async () => {
     if (!websiteUrl.trim()) {
-      setError("Lütfen önce projenizin web sitesi veya ürün sayfası linkini girin.");
+      setAnalyzeError("Lütfen önce projenizin web sitesi veya ürün sayfası linkini girin.");
       return;
     }
     setAnalyzingUrl(true);
     setError(null);
+    setAnalyzeError(null);
     setAnalyzedSummary(null);
 
     try {
-      const res = await fetch("/api/ai/analyze-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: websiteUrl.trim() }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Link incelenemedi.");
-      }
-
+      const json = await extractBrandDnaFromUrl(websiteUrl.trim());
       const d = json.data;
       setWebsiteUrl(json.url || websiteUrl.trim());
       if (d.name) setName(clampStr(d.name, 80));
@@ -268,7 +256,7 @@ export default function ProjectWizardModal({
           "Site başarıyla incelendi; marka kimliği, hedef kitle ve ilk kampanya önerileri dolduruldu."
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Bağlantı incelemesi başarısız oldu.");
+      setAnalyzeError(err instanceof Error ? err.message : "Bağlantı incelemesi başarısız oldu.");
     } finally {
       setAnalyzingUrl(false);
     }
@@ -553,6 +541,25 @@ export default function ProjectWizardModal({
                       {analyzedRecs.length > 0 &&
                         ` (${analyzedRecs.length} kampanya önerisi hazırlandı.)`}
                     </span>
+                  </div>
+                )}
+
+                {analyzeError && !analyzingUrl && (
+                  <div
+                    role="alert"
+                    className="bg-[#FEF2F2] border border-[#FECACA] rounded-xl px-3.5 py-2.5 text-xs text-[#B91C1C] flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span className="leading-relaxed flex-1 min-w-[12rem]">{analyzeError}</span>
+                    {websiteUrl.trim() && (
+                      <button
+                        type="button"
+                        onClick={handleAnalyzeUrl}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-[#FECACA] rounded-lg text-[#B91C1C] hover:bg-[#FEE2E2] transition-colors shrink-0"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Yeniden Dene
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

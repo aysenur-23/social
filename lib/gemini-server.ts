@@ -53,6 +53,49 @@ const SEARCH_COOLDOWN_MS = 10 * 60 * 1000;
 const modelUnavailableUntil = new Map<string, number>();
 let searchQuotaBlockedUntil = 0;
 
+// A Gemini request can hang for minutes when the service is overloaded. Each
+// attempt is cut off after ATTEMPT_TIMEOUT_MS (then the next fallback model is
+// tried), and one generateContent call never runs longer than CALL_BUDGET_MS.
+// A caller can pass config.abortSignal to set a tighter deadline of its own.
+const ATTEMPT_TIMEOUT_MS = Number(process.env.GEMINI_ATTEMPT_TIMEOUT_MS) || 50_000;
+const CALL_BUDGET_MS = Number(process.env.GEMINI_CALL_BUDGET_MS) || 90_000;
+const MIN_ATTEMPT_MS = 5_000;
+
+export class GeminiTimeoutError extends Error {
+  constructor() {
+    super("Gemini request exceeded its time limit.");
+    this.name = "GeminiTimeoutError";
+  }
+}
+
+/** Every model the request could use ran out of its daily (free tier) quota. */
+export class GeminiDailyQuotaError extends Error {
+  constructor() {
+    super("Gemini daily request quota exhausted for the available models.");
+    this.name = "GeminiDailyQuotaError";
+  }
+}
+
+function isDailyQuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED")) && msg.includes("PerDay");
+}
+
+/** The wait the API asks for in a 429 ("retryDelay": "35508s"), in ms. */
+function retryDelayMs(err: unknown): number {
+  const msg = err instanceof Error ? err.message : String(err);
+  const match = msg.match(/"retryDelay":\s*"(\d+(?:\.\d+)?)s"/);
+  return match ? Number(match[1]) * 1000 : 0;
+}
+
+function isAbortError(err: unknown): boolean {
+  const name =
+    typeof err === "object" && err !== null && "name" in err
+      ? String((err as { name?: unknown }).name)
+      : "";
+  return name === "AbortError" || name === "TimeoutError";
+}
+
 function shortGeminiError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   const match = msg.match(/"code":\s*(\d+)[\s\S]*?"status":\s*"(\w+)"/);
@@ -88,7 +131,9 @@ function withoutGoogleSearch(params: GenerateContentParams): GenerateContentPara
  *    (the API key's plan may have no search grounding quota),
  *  - transient error → switch to the next untried fallback model at once
  *    (retrying an overloaded model first only doubles the wait), and retry the
- *    same model once only when no fallback is left.
+ *    same model once only when no fallback is left,
+ *  - an attempt that runs past ATTEMPT_TIMEOUT_MS counts as a transient error;
+ *    once CALL_BUDGET_MS or the caller's abortSignal runs out, GeminiTimeoutError.
  */
 function attachTransientRetry(
   client: GoogleGenAI,
@@ -96,12 +141,18 @@ function attachTransientRetry(
 ): GoogleGenAI {
   const originalGenerateContent = client.models.generateContent.bind(client.models);
   client.models.generateContent = (async (params: GenerateContentParams) => {
+    const startedAt = Date.now();
+    const callerSignal = params.config?.abortSignal;
     let request = options.modelOverride
       ? { ...params, model: options.modelOverride }
       : params;
     const candidates = [...new Set([request.model, ...(options.fallbackModels ?? [])])];
     const tried = new Set<string>();
     let retriedSameModel = false;
+    // When a model was skipped for its daily quota, report that rather than the
+    // last model's error: it is the cause the user can act on.
+    let dailyQuotaHit = false;
+    const giveUp = (err: unknown) => (dailyQuotaHit ? new GeminiDailyQuotaError() : err);
 
     if (Date.now() < searchQuotaBlockedUntil && hasGoogleSearchTool(request)) {
       request = withoutGoogleSearch(request);
@@ -115,10 +166,36 @@ function attachTransientRetry(
     }
 
     for (;;) {
+      const remainingMs = CALL_BUDGET_MS - (Date.now() - startedAt);
+      if (callerSignal?.aborted || remainingMs < MIN_ATTEMPT_MS) {
+        throw giveUp(new GeminiTimeoutError());
+      }
+      const attemptSignal = AbortSignal.timeout(Math.min(ATTEMPT_TIMEOUT_MS, remainingMs));
+      const signal = callerSignal
+        ? AbortSignal.any([callerSignal, attemptSignal])
+        : attemptSignal;
       tried.add(request.model);
       try {
-        return await originalGenerateContent(request);
+        return await originalGenerateContent({
+          ...request,
+          config: { ...request.config, abortSignal: signal },
+        });
       } catch (err) {
+        if (isAbortError(err)) {
+          if (callerSignal?.aborted) {
+            throw giveUp(new GeminiTimeoutError());
+          }
+          const nextModel = candidates.find((model) => !tried.has(model));
+          if (!nextModel) {
+            throw giveUp(new GeminiTimeoutError());
+          }
+          console.warn(
+            `[gemini] ${request.model} did not answer in time; falling back to ${nextModel}.`
+          );
+          modelUnavailableUntil.set(request.model, Date.now() + MODEL_COOLDOWN_MS);
+          request = { ...request, model: nextModel };
+          continue;
+        }
         if (isQuotaError(err) && hasGoogleSearchTool(request)) {
           console.warn(
             `[gemini] Google Search grounding unavailable (${shortGeminiError(err)}); retrying without googleSearch.`
@@ -130,21 +207,30 @@ function attachTransientRetry(
         if (!isTransientGeminiError(err)) {
           throw err;
         }
+        const dailyQuota = isDailyQuotaError(err);
+        if (dailyQuota) {
+          dailyQuotaHit = true;
+        }
+        // A daily quota lasts until the API's retryDelay (often hours): skip the
+        // model until then instead of asking it again every couple of minutes.
+        modelUnavailableUntil.set(
+          request.model,
+          Date.now() + Math.max(MODEL_COOLDOWN_MS, dailyQuota ? retryDelayMs(err) : 0)
+        );
         const nextModel = candidates.find((model) => !tried.has(model));
         if (nextModel) {
           console.warn(
-            `[gemini] ${request.model} unavailable (${shortGeminiError(err)}); falling back to ${nextModel}.`
+            `[gemini] ${request.model} unavailable (${shortGeminiError(err)}${dailyQuota ? ", daily quota" : ""}); falling back to ${nextModel}.`
           );
-          modelUnavailableUntil.set(request.model, Date.now() + MODEL_COOLDOWN_MS);
           request = { ...request, model: nextModel };
           continue;
         }
-        if (!retriedSameModel) {
+        if (!retriedSameModel && !dailyQuota) {
           retriedSameModel = true;
           await new Promise((resolve) => setTimeout(resolve, 850));
           continue;
         }
-        throw err;
+        throw giveUp(err);
       }
     }
   }) as typeof client.models.generateContent;
@@ -194,6 +280,20 @@ export function getGeminiTtsServerClient(): GoogleGenAI {
 export function formatGeminiError(err: unknown): { status: number; message: string } {
   const msg = err instanceof Error ? err.message : String(err);
   console.error(`[gemini] request failed: ${msg.slice(0, 500)}`);
+  if (err instanceof GeminiDailyQuotaError || isDailyQuotaError(err)) {
+    return {
+      status: 429,
+      message:
+        "Gemini API anahtarının günlük ücretsiz kullanım kotası doldu. Kota her gün yenilenir; hemen devam etmek için Google AI Studio'da anahtarın projesine faturalandırma ekleyin.",
+    };
+  }
+  if (err instanceof GeminiTimeoutError || isAbortError(err)) {
+    return {
+      status: 504,
+      message:
+        "Yapay zeka servisi zamanında yanıt vermedi (şu an yoğun olabilir). Lütfen birkaç saniye sonra tekrar deneyin.",
+    };
+  }
   if (
     msg.includes("403") ||
     msg.includes("PERMISSION_DENIED") ||

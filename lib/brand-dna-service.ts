@@ -55,6 +55,9 @@ export class BrandDnaServiceError extends Error {
 
 const DEFAULT_EDITORIAL_PALETTE = ["#111110", "#F7F5F0", "#D97706", "#57554E"];
 
+/** Total time allowed for the two Gemini calls of one URL analysis. */
+const BRAND_DNA_DEADLINE_MS = 75_000;
+
 export function sanitizeHexColor(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -268,6 +271,9 @@ export async function extractBrandDnaFromProjectUrl(
 
   const cleanNotes = clampStr(typeof extraNotes === "string" ? extraNotes : "", 400);
   const ai = getGeminiServerClient();
+  // One deadline for both Gemini calls below, so the user gets a result or an
+  // error well before the client gives up (see ANALYZE_URL_CLIENT_TIMEOUT_MS).
+  const deadline = AbortSignal.timeout(BRAND_DNA_DEADLINE_MS);
 
   // Step 1: Live URL inspection via Gemini URL Context + Google Search grounding
   const inspectResponse = await ai.models.generateContent({
@@ -284,6 +290,7 @@ Lütfen aşağıdaki başlıkları sitedeki somut bilgilere dayanarak netleştir
 5. Instagram organik büyüme & Reels içerik stratejisi: ana içerik sütunları, en yüksek dönüşüm getirecek kanca tipi, öncelikli format ve 3 somut kampanya önerisi.`,
     config: {
       tools: [{ urlContext: {} }, { googleSearch: {} }],
+      abortSignal: deadline,
     },
   });
 
@@ -304,6 +311,7 @@ Lütfen aşağıdaki başlıkları sitedeki somut bilgilere dayanarak netleştir
 İNCELEME RAPORU:
 ${rawBrief.slice(0, 9000)}`,
     config: {
+      abortSignal: deadline,
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       responseMimeType: "application/json",
       responseSchema: {

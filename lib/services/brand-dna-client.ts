@@ -32,6 +32,11 @@ export function isValidHexSwatch(color: string): boolean {
   return /^#[0-9a-fA-F]{6}$/.test(color.trim());
 }
 
+/** Client-side cap for /api/ai/analyze-url; the server gives up at 75 s. */
+const ANALYZE_URL_CLIENT_TIMEOUT_MS = 85_000;
+const ANALYZE_URL_TIMEOUT_MESSAGE =
+  "İnceleme çok uzun sürdü; yapay zeka servisi şu an yoğun olabilir. Lütfen tekrar deneyin.";
+
 export async function extractBrandDnaFromUrl(
   url: string,
   extraNotes = ""
@@ -41,20 +46,32 @@ export async function extractBrandDnaFromUrl(
     throw new Error("Lütfen analiz edilecek proje web sitesi bağlantısını girin.");
   }
 
-  const res = await fetch("/api/ai/analyze-url", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      url: trimmedUrl,
-      extraNotes: extraNotes.trim().slice(0, 400),
-    }),
-  });
+  // The signal also bounds reading the body, so the caller's spinner always ends.
+  const signal = AbortSignal.timeout(ANALYZE_URL_CLIENT_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch("/api/ai/analyze-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: trimmedUrl,
+        extraNotes: extraNotes.trim().slice(0, 400),
+      }),
+      signal,
+    });
+  } catch {
+    throw new Error(
+      signal.aborted ? ANALYZE_URL_TIMEOUT_MESSAGE : "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin."
+    );
+  }
 
   let payload: Partial<BrandDnaServiceResult> & { error?: string } = {};
   try {
     payload = (await res.json()) as Partial<BrandDnaServiceResult> & { error?: string };
   } catch {
-    throw new Error("Sunucu yanıtı okunamadı. Lütfen tekrar deneyin.");
+    throw new Error(
+      signal.aborted ? ANALYZE_URL_TIMEOUT_MESSAGE : "Sunucu yanıtı okunamadı. Lütfen tekrar deneyin."
+    );
   }
 
   if (!res.ok || !payload.data || !payload.url) {

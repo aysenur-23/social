@@ -46,7 +46,7 @@ function isBlockedIp(rawIp: string): boolean {
   return true;
 }
 
-export function maskWebhookUrl(rawUrl: string): string {
+function maskWebhookUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl.trim());
     const safeSegments = parsed.pathname

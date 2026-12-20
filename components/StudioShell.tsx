@@ -769,6 +769,10 @@ export default function StudioShell() {
         setAuthError(
           "Tarayıcı giriş penceresini engelledi. Açılır pencerelere izin verip tekrar deneyin veya Misafir Önizleme ile inceleyin."
         );
+      } else if (code === "auth/unauthorized-domain") {
+        setAuthError(
+          `Bu adres (${window.location.hostname}) Firebase'de yetkili alan değil. Firebase Console > Authentication > Settings > Authorized domains bölümüne ekleyin veya Misafir Önizleme ile devam edin.`
+        );
       } else {
         setAuthError(
           "Google ile giriş sırasında bir sorun oluştu. Tekrar deneyebilir veya Misafir Önizleme ile devam edebilirsiniz."

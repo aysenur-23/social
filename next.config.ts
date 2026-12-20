@@ -1,3 +1,4 @@
+import path from 'path';
 import type {NextConfig} from 'next';
 
 const nextConfig: NextConfig = {
@@ -26,6 +27,9 @@ const nextConfig: NextConfig = {
     ],
   },
   output: 'standalone',
+  // Pin the tracing root to this project; a lockfile higher up (e.g. ~/pnpm-lock.yaml)
+  // otherwise makes Next pick the wrong workspace root.
+  outputFileTracingRoot: path.join(__dirname),
   transpilePackages: ['motion'],
   webpack: (config, {dev}) => {
     // HMR is disabled in AI Studio via DISABLE_HMR env var.
